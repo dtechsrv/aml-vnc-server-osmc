@@ -305,14 +305,14 @@ int main(int argc, char **argv) {
 	while (updateLoop) {
 		rfbProcessEvents(vncScreen, vncScreen->deferUpdateTime * 1000);
 
-		if (!checkBufferStateChange()) {
-			if (vncScreen->clientHead != NULL) {
-				// Ignore events if they arrive before the next frame expected
-				clock_gettime(CLOCK_MONOTONIC, &tsNow);
-				timeNow = (uint64_t)tsNow.tv_sec * 1000000ULL + tsNow.tv_nsec / 1000ULL;
+		// Ignore events if they arrive before the next frame expected
+		clock_gettime(CLOCK_MONOTONIC, &tsNow);
+		timeNow = (uint64_t)tsNow.tv_sec * 1000000ULL + tsNow.tv_nsec / 1000ULL;
 
-				// When idle, it only updates every fourth frame
-				if (timeNow - timeLast >= (idle ? timeLimit * 4 : timeLimit)) {
+		// When idle, it only updates every fourth frame
+		if (timeNow - timeLast >= (idle ? timeLimit * 4 : timeLimit)) {
+			if (!checkBufferStateChange()) {
+				if (vncScreen->clientHead != NULL) {
 					if (!suspend) {
 						// Perform a screen update
 						updateScreen();
@@ -320,12 +320,13 @@ int main(int argc, char **argv) {
 						// Perform a screen cleanup
 						clearScreen();
 					}
-					timeLast = timeNow;
 				}
+				timeLast = timeNow;
+			} else {
+				LOG("-- Server reinitialization started --\n");
+				serverStateChange(SERVER_REINIT);
+				timeLast = 0;
 			}
-		} else {
-			LOG("-- Server reinitialization started --\n");
-			serverStateChange(SERVER_REINIT);
 		}
 	}
 
