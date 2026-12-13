@@ -6,6 +6,7 @@
 int drmFd = -1;
 int fbIndex = -1;
 int drmInitCount = 0;
+int fracPropId = -1;
 uint32_t connId, crtcId, fbId[DRM_FBMAX];
 void *drmBufferMap, *drmBufferMapList[DRM_FBMAX];
 drm_state_t drmState;
@@ -62,21 +63,44 @@ double drm_getFracRate(void) {
 	double value = 1;
 	int i;
 
-	connProps = drmModeObjectGetProperties(drmFd, connId, DRM_MODE_OBJECT_CONNECTOR);
-	if (!connProps)
+	if (fracPropId == 0) {
 		return value;
+	} else {
+		connProps = drmModeObjectGetProperties(drmFd, connId, DRM_MODE_OBJECT_CONNECTOR);
+		if (!connProps)
+			return value;
+	}
 
 	for (i = 0; i < connProps->count_props; i++) {
-		propInfo = drmModeGetProperty(drmFd, connProps->props[i]);
-		if (propInfo && !strcmp(propInfo->name, "FRAC_RATE_POLICY")) {
-			if (connProps->prop_values[i])
-				value = 1.001;
-			drmModeFreeProperty(propInfo);
-			break;
-		}
 
-		if (propInfo)
+		// Search for the property ID, if it exists
+		if (fracPropId == -1) {
+			propInfo = drmModeGetProperty(drmFd, connProps->props[i]);
+			if (propInfo && !strcmp(propInfo->name, "FRAC_RATE_POLICY")) {
+				// Set the property ID and get current value
+				fracPropId = (int32_t)connProps->props[i];
+				if (connProps->prop_values[i])
+					value = 1.001;
+				if (!drmInitCount)
+					LOG(" Refresh rate is handled by a DRM policy property.\n");
+				drmModeFreeProperty(propInfo);
+				break;
+			}
 			drmModeFreeProperty(propInfo);
+
+		// Get current value of the previously determined property ID
+		} else {
+			if (connProps->props[i] == (uint32_t)fracPropId) {
+				if (connProps->prop_values[i])
+					value = 1.001;
+				break;
+			}
+		}
+	}
+
+	if (fracPropId == -1) {
+		LOG(" Refresh rate is handled natively by the DRM subsystem.\n");
+		fracPropId = 0;
 	}
 
 	drmModeFreeObjectProperties(connProps);
@@ -264,6 +288,10 @@ void drm_closeFrameBuffer(void) {
 	}
 
 	close(drmFd);
+
+	// Reset property ID for non-native refresh rate handling
+	if (fracPropId != 0)
+		fracPropId = -1;
 
 	// Reset all framebuffer values
 	drmFd = -1;
